@@ -81,3 +81,20 @@ Done since: batched replay on them (handoff-vkback-batching.md), then direct wri
   **Correction:** only about 63 s of it was compiling; the warm run still took 92.6 s,
   91 s of which was the per-texture memory restore in the texture provider (fixed in
   b2be2a4d, see vkback-pitfalls.md). Warm batched: 2.55 s.
+
+## Descriptor sizes are per device: 64-byte sampled images on RDNA2 (2026-11-30)
+
+- **The sizes are not 32 everywhere.** The gfx1201 numbers above held only on that
+  device. On RADV gfx10.3 (RX 6800 XT, Mesa 25.1.9) `VkPhysicalDeviceDescriptorBufferPropertiesEXT`
+  reports 64 B for a sampled image, 32 B for a storage image, 96 B for a combined
+  image sampler, and 16 B for texel buffers, buffers and samplers.
+- vkback's descriptor scratch buffers were a fixed 32 bytes (`Blob`, `PendingWrite`,
+  and `Job::Bytes` in descjob.rs). The first `vkGetDescriptorEXT` of a sampled-image
+  null descriptor on startup asserted `descriptor of 64 bytes` and the renderer thread
+  panicked; the title kept running without a picture (a white window).
+- Fixed upstream in 015c85a: one `DESC_MAX = 64` for all three buffers. vkback writes
+  no combined image sampler (96 B on this device), so 64 is the largest it uses; the
+  assert is kept and fails loudly on a device that wants more. This matters as a class:
+  never size a descriptor scratch buffer to one device's report.
+- After the fix the title boots to the intro movie and the legal-notices menu at the
+  30 fps frame interval (CPU 0.5 ms, GPU ~1.6 ms per frame on the RX 6800 XT).

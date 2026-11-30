@@ -493,3 +493,23 @@ third of c28's submits ([4788, 6366, 4839, 0, ...]): more of them in 30-100 ms. 
 - Tally: 1 crash in 2 builder-on runs with closed buffers, 0 in 1 without. *Inconclusive*, leaning to
   chance (c4 runs the same stores code as c1). Next, if it matters: a few more builder-on runs of each
   side, or `VKB_NODEWATCH`-style tagging of what +0x32629be reads (0x7341acaaae8).
+
+## RDNA2 without SAM: the release path faults, then the process exits 1 (2026-11-30)
+
+- **The fault is in the release path, at +0x4e9b4e2,** not the take walk the rounds above
+  describe. Three consecutive runs on the RX 6800 XT (vkback at 3a0b738, descriptor
+  `DESC_MAX = 64`, warm shader store) exit with code 1 at the end of the opening cutscene,
+  where the title first walks the world. No Breakpad crash log or minidump is written.
+- With `WINEDEBUG=+seh`: the title takes many `c0000005` faults at `+0x4e9b4e2` with data
+  addresses like `0x802ffe8` / `0x778ffe8` (always `...ffe8`, a node at a chunk's end); its
+  own vectored handler at `0x6ffffda64ab0` returns `ffffffff` and it continues. The process
+  then ends with a fault in an `ntsync` ioctl (`libc ioctl+0x69`, errno write to a TEB page
+  that is already gone), i.e. during thread teardown, not from a GPU fault.
+- Ruled out: the pool-assert hook (`VICTORY_POOL_NO_ASSERT=1`, applied=2) does not change
+  it; no `0x80000003` fires; vkback logs no device loss, panic or stuck pipeline, and the
+  kernel log has no amdgpu reset. The machine has a 256 MB BAR / no SAM (vram.md), so all
+  title memory and the arena are in GTT; whether that is the trigger is open.
+- Next: reproduce on the same machine with Resizable BAR on; if the fault stays, tag what
+  `+0x4e9b4e2` writes (the node address at a chunk end) and compare with the take-path
+  instrumentation in the rounds above. The exit code and the missing dump are the
+  observable; the SEH trace is the only title-side evidence.

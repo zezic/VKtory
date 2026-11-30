@@ -52,3 +52,26 @@
 | int/p4 | play | boat | 396 | 13,791 / 15,316 | n/a (4.6 GB outside the arena) | maintainer's, standing still |
 | play/runs/1127-174359 | play | maintainer | ~17 min | 15,275 / 15,316 | n/a (6.1 GB outside the arena) | the maintainer playing |
 | vram/m1 | 11c2644c | boat SKIP_REPEAT=6 | 211 (cut by the  hold) | 13,637 / 15,145 | 2,824 MB | memreport; 20.4 fps; no device loss |
+
+## No Resizable BAR: the 16 GB heap is invisible to umem (RDNA2, 2026-11-30)
+
+- **A 256 MB BAR gives three heaps, and umem picks the small one.** With Resizable BAR
+  off (RX 6800 XT on an ASRock B450 Gaming-ITX/ac, BIOS P4.80, `lspci -vv`: BAR0 256 MB),
+  RADV exposes heap 0 = 16 GB DEVICE_LOCAL but not host-visible, heap 1 = 31 GB GTT, and
+  heap 2 = 256 MB DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT. umem needs title memory
+  the CPU can touch, so its type table asks for DEVICE_LOCAL | HOST_VISIBLE |
+  HOST_COHERENT; that lands in heap 2. `can_grow` then needs
+  `heap_budget - heap_usage >= size + vram_headroom` (headroom 1 GiB) with a 256 MB
+  budget, so it never places a VRAM commit: `vram 0 blocks 0 MB` and every title
+  allocation spills to GTT write-combined.
+- **What it costs:** the image arena (about 6 GB in the RDNA2 runs) and all render
+  targets live in system RAM over PCIe. A night-street cutscene runs at 14 fps with the
+  GPU at 70 ms a frame, and a 5,000-draw frame at 3-5 fps with 190-280 ms on the GPU;
+  the reference numbers in this file (VRAM budget ~15 GB, arena 9 GB in VRAM, 20+ fps)
+  were all measured with the full VRAM heap host-visible.
+- **Fix: enable Above 4G Decoding and Re-Size BAR / Smart Access Memory in the BIOS.**
+  Then heap 0 itself is host-visible and the type search lands in it. Check with
+  `lspci -vv` (BAR0 should be 16 GB) and with a
+  `VkPhysicalDeviceMemoryBudgetPropertiesEXT` query (one device-local heap, budget near
+  16 GB). Without SAM, using the 16 GB heap would need a GPU-only DEVICE_LOCAL type plus
+  staging copies for the kinds that never need a CPU mapping; that is not built.
