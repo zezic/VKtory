@@ -69,9 +69,13 @@
   GPU at 70 ms a frame, and a 5,000-draw frame at 3-5 fps with 190-280 ms on the GPU;
   the reference numbers in this file (VRAM budget ~15 GB, arena 9 GB in VRAM, 20+ fps)
   were all measured with the full VRAM heap host-visible.
-- **Fix: enable Above 4G Decoding and Re-Size BAR / Smart Access Memory in the BIOS.**
-  Then heap 0 itself is host-visible and the type search lands in it. Check with
-  `lspci -vv` (BAR0 should be 16 GB) and with a
-  `VkPhysicalDeviceMemoryBudgetPropertiesEXT` query (one device-local heap, budget near
-  16 GB). Without SAM, using the 16 GB heap would need a GPU-only DEVICE_LOCAL type plus
-  staging copies for the kinds that never need a CPU mapping; that is not built.
+- **Fix confirmed: Above 4G Decoding + Re-Size BAR in the BIOS (2026-11-30).** After the
+  change `lspci` shows `Region 0 ... [size=16G]`, RADV drops the 256 MB heap and reports
+  one device-local 16 GB heap whose type 3 is DEVICE_LOCAL | HOST_VISIBLE |
+  HOST_COHERENT. umem then places title memory in VRAM: the opening cutscene ran with
+  `vram 17 blocks 2294 MB, gtt 13 blocks 2413 MB, spills 0`, and the end-of-run line was
+  `VRAM 12391/15936 MB, GTT 10213/31996 MB` with the arena's 5.5 GB in VRAM. Frame rate
+  went from 3-14 fps to **16-21 fps** in the same cutscene (21.1 fps at 1,233 draws,
+  GPU 47.5 ms). This is the reference-like placement; no code change was needed.
+  Without SAM, using the 16 GB heap would need a GPU-only DEVICE_LOCAL type plus staging
+  copies for the kinds that never need a CPU mapping; that is not built.

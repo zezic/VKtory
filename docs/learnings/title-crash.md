@@ -507,9 +507,16 @@ third of c28's submits ([4788, 6366, 4839, 0, ...]): more of them in 30-100 ms. 
   that is already gone), i.e. during thread teardown, not from a GPU fault.
 - Ruled out: the pool-assert hook (`VICTORY_POOL_NO_ASSERT=1`, applied=2) does not change
   it; no `0x80000003` fires; vkback logs no device loss, panic or stuck pipeline, and the
-  kernel log has no amdgpu reset. The machine has a 256 MB BAR / no SAM (vram.md), so all
-  title memory and the arena are in GTT; whether that is the trigger is open.
-- Next: reproduce on the same machine with Resizable BAR on; if the fault stays, tag what
-  `+0x4e9b4e2` writes (the node address at a chunk end) and compare with the take-path
-  instrumentation in the rounds above. The exit code and the missing dump are the
-  observable; the SEH trace is the only title-side evidence.
+  kernel log has no amdgpu reset.
+- **Not the missing VRAM/SAM.** With Resizable BAR on (BAR0 16 GB, VRAM 12.4/15.9 GB used,
+  arena 5.5 GB in VRAM, cutscene 16-21 fps; vram.md) the exit 1 is unchanged. A `+seh`
+  run after SAM: the title still takes ~107k `c0000005` dispatches in the allocator area
+  (top rips `+0x4e9d2ae`, `+0x4f6f6cf`), then the last exceptions repeat at
+  **`victory.exe+0x3a2dc4`** (a `movaps` on the title-main stack, `rsp=0x538f830`,
+  `rbp=0x538f8b0`) and the process ends in the same ntsync/TEB teardown fault
+  (`libc ioctl+0x69`, `info[1]=0x1001ff660`). No Breakpad dump.
+- Next: resolve `victory.exe+0x3a2dc4` (built with the diag profile, no symbols in the
+  shipped image) against the source: it is on the exception-reporting path, so a stack
+  walk or `RUST_BACKTRACE` around the last faults is the lead. On the title side, tag what
+  `+0x4e9b4e2` writes (the node at a chunk end) and compare with the take-path
+  instrumentation above.
