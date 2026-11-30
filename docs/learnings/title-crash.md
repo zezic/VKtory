@@ -515,8 +515,18 @@ third of c28's submits ([4788, 6366, 4839, 0, ...]): more of them in 30-100 ms. 
   **`victory.exe+0x3a2dc4`** (a `movaps` on the title-main stack, `rsp=0x538f830`,
   `rbp=0x538f8b0`) and the process ends in the same ntsync/TEB teardown fault
   (`libc ioctl+0x69`, `info[1]=0x1001ff660`). No Breakpad dump.
-- Next: resolve `victory.exe+0x3a2dc4` (built with the diag profile, no symbols in the
-  shipped image) against the source: it is on the exception-reporting path, so a stack
-  walk or `RUST_BACKTRACE` around the last faults is the lead. On the title side, tag what
-  `+0x4e9b4e2` writes (the node at a chunk end) and compare with the take-path
-  instrumentation above.
+- **The page is read-only, and not the GPU-only space.** The core of the `+seh` SAM run
+  (PID 8004) maps `0x8000000..0x82d0000` as 4 KiB read-only pages
+  (`0x82d0000..0xb1d0000` is RW). `0x802ffe8` is in that range, below the 24 GiB GPU-only
+  view space at `0x900200000` (protection `0x801`), so it is not that reservation.
+  `VICTORY_VIEW_GUARD=0` does not change the exit.
+- **`VICTORY_INPLACE_COMMIT=1` is the lead (2026-12-01).** With it, run
+  `20261201-004041` got past the old crash point into a new interior scene (Eric in a
+  room), 24.3 fps at 3,463 draws, then exited 1 later (SIGSEGV, no dump). Committing title
+  reservations whole and read-write apparently avoids the read-only write; re-run it to
+  check whether the progress is repeatable, then make the protection path (not the switch)
+  correct.
+- Next: resolve `victory.exe+0x3a2dc4` and the read-only mapping of `0x8000000..0x82d0000`
+  against the source (instrument `show_pool`/`viewspace::class_at`, guards and
+  `VirtualProtect`); tag what `+0x4e9b4e2` writes (the node at a chunk end) and compare
+  with the take-path instrumentation above.
